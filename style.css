@@ -10,7 +10,7 @@ button{cursor:pointer}
 @media(min-width:600px){body{padding:20px;align-items:center}#app{height:min(880px,calc(100dvh - 40px));border:9px solid var(--ink);border-radius:34px;box-shadow:0 18px 40px rgba(10,60,100,.18)}}
 
 .appbar{display:flex;align-items:center;gap:8px;padding:10px 14px 8px;flex-shrink:0}
-.appbar img{height:24px}
+.appbar img{height:34px}
 .appbar .t{font-weight:800;font-size:15px;color:var(--blue-d)}
 .appbar .sample{font-size:10px;font-weight:700;color:var(--orange-d);background:var(--orange-l);border-radius:99px;padding:2px 8px}
 .appbar .ic{margin-left:auto;width:28px;height:28px;border-radius:50%;border:0;background:var(--blue-l)}
