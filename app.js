@@ -252,9 +252,11 @@ function viewMap(doFit) {
 
 /* 2·3) 길찾기: 타슈 모드 / 혼합 모드 */
 const legClass = { walk: 'walk', bike: 'bike', bus: 'bus', wait: 'wait' };
-const ICON = { walk: '<img class="li" src="assets/ic-walk.png" alt="도보">', bike: '<img class="li" src="assets/ic-bike.png" alt="타슈">' };
-const legLabel = l => l.min < 3 ? '' : l.t === 'bike' ? `${ICON.bike}타슈 ${l.min}분` : l.t === 'bus' ? `🚌 ${l.line.name}번 ${l.min}분` : l.t === 'wait' ? `⏳${l.min}` : `${ICON.walk}${l.min}분`;
-const legsBar = legs => `<div class="legs">${legs.filter(l => l.min >= 1).map(l => `<div class="${legClass[l.t]}" style="flex:${l.min}" title="${l.min}분">${legLabel(l)}</div>`).join('')}</div>`;
+const ICON = { walk: '<img class="li" src="assets/ic-walk.png" alt="도보">', bike: '<img class="li" src="assets/ic-bike.png" alt="타슈">', bus: '<img class="li" src="assets/ic-bus.png" alt="버스">' };
+const legName = { walk: '도보', bike: '타슈', bus: '버스', wait: '대기' };
+const legLabel = l => `${legName[l.t]} ${l.min}분`;
+const legsBar = legs => { const ls = legs.filter(l => l.min >= 1);
+  return `<div class="legs">${ls.map(l => `<div class="${legClass[l.t]}" style="flex:${l.min}" title="${legName[l.t]} ${l.min}분">${legLabel(l)}</div>`).join('')}</div>`; };
 
 function stepsOf(p) {
   const out = [], legs = p.legs;
@@ -270,7 +272,7 @@ function stepsOf(p) {
     } else if (l.t === 'bus') {
       const w = legs[n - 1]?.t === 'wait' ? legs[n - 1] : null, wm = w ? w.min : 0;
       const extra = p.baseWait != null && p.so ? `원래 정류장에선 다음 버스 ${p.baseWait}분 후` : `${l.from.name} 승차`;
-      out.push({ ic: '🚌', cls: 'o', at: here, html: `<b>${l.line.name}번</b> ${wm}분 후 도착 <span class="chip ${w?.live ? 'b' : 'o'}">${w?.live ? '실시간' : '추정'}</span><small>${extra} → ${l.to.name} 하차 · ${l.min}분</small>` });
+      out.push({ ic: ICON.bus, cls: 'o', at: here, html: `<b>${l.line.name}번</b> ${wm}분 후 도착 <span class="chip ${w?.live ? 'b' : 'o'}">${w?.live ? '실시간' : '추정'}</span><small>${extra} → ${l.to.name} 하차 · ${l.min}분</small>` });
     }
   });
   return out;
@@ -282,8 +284,8 @@ function drawPlan(p, o, d) {
   p.legs.forEach(l => {
     if (l.t === 'wait') return;
     if (l.t === 'walk') line(l.coords, '#9AA6B2', 4, '2 8');
-    if (l.t === 'bike') { line(l.coords, '#0A8BD0', 7); addMk(l.from, sqIcon('🚲', '#0A8BD0')); addMk(l.to, sqIcon('P', '#F2A83A')); }
-    if (l.t === 'bus') { line(l.coords, '#F2A83A', 7); addMk(l.from, sqIcon('🚌', '#F2A83A')); addMk(l.to, sqIcon('🚌', '#F2A83A')); }
+    if (l.t === 'bike') { line(l.coords, '#0A8BD0', 7); addMk(l.from, sqIcon(ICON.bike, '#0A8BD0')); addMk(l.to, sqIcon('P', '#F2A83A')); }
+    if (l.t === 'bus') { line(l.coords, '#F2A83A', 7); addMk(l.from, sqIcon(ICON.bus, '#F2A83A')); addMk(l.to, sqIcon(ICON.bus, '#F2A83A')); }
     l.coords.forEach(c => pts.push(c));
   });
   addMk(o, dotIcon('#0A8BD0')); addMk(d, dotIcon('#F2A83A'));
@@ -326,9 +328,9 @@ function viewRoute(doFit) {
     const head = `<div class="big"><b>${shown.total}분</b><span>· ${(bk.m / 1000).toFixed(1)}km · 도착 ${hhmm(shown.total)}</span></div>`;
     sheetBody.innerHTML = `${warn}${head}${legsBar(shown.legs)}${stepsHtml(steps)}<button class="btn" data-act="guide">안내 시작</button>`;
   } else {
-    const cmp = `<div class="cmp"><div class="a"><small>🚌 버스만</small><b>${p.base.total}분</b><small>대기 ${Math.round(p.base.waitLeg.raw)}분 포함</small></div>` +
-      (p.mix ? `<div class="w"><small>🚲+🚌 추천</small><b>${p.mix.total}분</b><small>도착 ${hhmm(p.mix.total)}</small></div>` : '') + `</div>`;
-    if (p.mix) sheetBody.innerHTML = `${cmp}<div class="save">⏱ 타슈를 섞으면 ${p.base.total - p.mix.total}분 빨라요</div>${legsBar(p.mix.legs)}${stepsHtml(steps)}<button class="btn o" data-act="guide">이 경로로 안내</button>`;
+    const cmp = `<div class="cmp"><div class="a"><small>버스만</small><b>${p.base.total}분</b><small>대기 ${Math.round(p.base.waitLeg.raw)}분 포함</small></div>` +
+      (p.mix ? `<div class="w"><small>추천</small><b>${p.mix.total}분</b><small>도착 ${hhmm(p.mix.total)}</small></div>` : '') + `</div>`;
+    if (p.mix) sheetBody.innerHTML = `${cmp}${legsBar(p.mix.legs)}${stepsHtml(steps)}<button class="btn o" data-act="guide">이 경로로 안내</button>`;
     else sheetBody.innerHTML = `${cmp}<p class="note">지금은 타슈를 섞어도 ${C.minSaveMin}분 이상 줄지 않아요. 버스만 이용하는 편이 좋아요. (긴 대기·긴 도보가 생기면 자동으로 혼합 경로를 제안해요)</p>${legsBar(p.base.legs)}${stepsHtml(steps)}
       <div class="btns"><button class="btn o" data-act="guide">버스로 안내</button><button class="btn ghost" data-act="mode" data-mode="tashu">타슈 모드로 보기</button></div>`;
   }
