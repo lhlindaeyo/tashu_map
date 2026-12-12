@@ -6,11 +6,9 @@ const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const state = {
   tab: 'map', mode: 'tashu',
   origin: { ...C.demoOrigin }, dest: null, field: 'to',
-  sel: null, fav: new Set(), ev: 0, after: false,
+  sel: null,
   plan: null, guide: null, token: 0,
 };
-try { JSON.parse(localStorage.getItem('tashuro.fav') || '[]').forEach(id => state.fav.add(id)); } catch {}
-const saveFav = () => { try { localStorage.setItem('tashuro.fav', JSON.stringify([...state.fav])); } catch {} };
 
 /* ───────── 계산 도우미 ───────── */
 const dist = T.meters;
@@ -217,21 +215,17 @@ const stationRow = (s, sub) => {
   const f = fcText(s), cls = s.bikes >= 5 ? '' : s.bikes >= 1 ? 'o' : 'g';
   return `<div class="st" data-act="pick" data-id="${s.id}"><div class="pin2 ${cls}">${s.bikes}</div>
     <div>${s.name}<br><small>${sub}</small></div>
-    <div class="cnt ${s.bikes >= 5 ? '' : 'w'}">${s.bikes}대<small>${f.t}</small></div>
-    <button class="star" data-act="fav" data-id="${s.id}" aria-label="즐겨찾기">${state.fav.has(s.id) ? '★' : '☆'}</button></div>`;
+    <div class="cnt ${s.bikes >= 5 ? '' : 'w'}">${s.bikes}대<small>${f.t}</small></div></div>`;
 };
 
 function render({ fit: doFit = false } = {}) {
   const t = state.tab;
   $$('.tabbar button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
-  $('#top').hidden = !(t === 'map' || t === 'route');
-  $('#banner').hidden = t !== 'event';
-  $('#stage').hidden = $('#sheet').hidden = t === 'fav';
-  $('#fav').hidden = t !== 'fav';
+  $('#seg').hidden = t !== 'route';
   $$('#seg button').forEach(b => { const on = b.dataset.mode === state.mode; b.classList.toggle('on', on); b.classList.toggle('o', on && state.mode === 'mixed'); });
   $('#from').value = state.origin.name; $('#to').value = state.dest ? state.dest.name : '';
   layer.clearLayers();
-  ({ map: viewMap, route: viewRoute, event: viewEvent, fav: viewFav })[t](doFit);
+  ({ map: viewMap, route: viewRoute })[t](doFit);
 }
 
 /* 1) 지도 · 주변 대여소 */
@@ -244,21 +238,22 @@ function viewMap(doFit) {
     sheetBody.innerHTML = `<h3>${sel.name}</h3>
       <div class="big"><b>${sel.bikes}대</b><span>/ ${sel.cap}대 거치</span></div>
       <p class="note">${f}${fcText(sel).w ? ' · <b style="color:#D64545">곧 소진 예상</b>' : ''}</p>
-      <div class="btns"><button class="btn" data-act="go" data-id="${sel.id}">여기로 길찾기</button>
-      <button class="btn ghost" data-act="fav" data-id="${sel.id}">${state.fav.has(sel.id) ? '★ 즐겨찾기 해제' : '☆ 즐겨찾기'}</button></div>
+      <div class="btns"><button class="btn ghost" data-act="go" data-field="from" data-id="${sel.id}">출발지로 선택</button>
+      <button class="btn" data-act="go" data-field="to" data-id="${sel.id}">도착지로 선택</button></div>
       <button class="btn ghost" data-act="back">‹ 가까운 대여소 목록</button>`;
     if (doFit) map.flyTo([sel.lat, sel.lng], 16);
   } else {
     const list = realStations().sort((a, b) => dist(state.origin, a) - dist(state.origin, b)).slice(0, 3);
     sheetBody.innerHTML = `<h3>가까운 대여소</h3>` + list.map(s => stationRow(s, `도보 ${rnd(walkRaw(state.origin, s))}분 · ${Math.round(dist(state.origin, s) * C.detour)}m`)).join('') +
-      `<p class="note">핀 숫자 = 대여 가능 대수 (파랑 여유 · 주황 부족 · 회색 없음). 지도를 누르면 도착지로 지정돼요.</p>`;
+      `<button class="btn o rent" data-act="rent">대여하기</button>`;
     if (doFit) map.setView([state.origin.lat, state.origin.lng], 15);
   }
 }
 
 /* 2·3) 길찾기: 타슈 모드 / 혼합 모드 */
 const legClass = { walk: 'walk', bike: 'bike', bus: 'bus', wait: 'wait' };
-const legLabel = l => l.min < 3 ? '' : l.t === 'bike' ? `🚲 타슈 ${l.min}분` : l.t === 'bus' ? `🚌 ${l.line.name}번 ${l.min}분` : l.t === 'wait' ? `⏳${l.min}` : `${l.min}분`;
+const ICON = { walk: '<img class="li" src="assets/ic-walk.png" alt="도보">', bike: '<img class="li" src="assets/ic-bike.png" alt="타슈">' };
+const legLabel = l => l.min < 3 ? '' : l.t === 'bike' ? `${ICON.bike}타슈 ${l.min}분` : l.t === 'bus' ? `🚌 ${l.line.name}번 ${l.min}분` : l.t === 'wait' ? `⏳${l.min}` : `${ICON.walk}${l.min}분`;
 const legsBar = legs => `<div class="legs">${legs.filter(l => l.min >= 1).map(l => `<div class="${legClass[l.t]}" style="flex:${l.min}" title="${l.min}분">${legLabel(l)}</div>`).join('')}</div>`;
 
 function stepsOf(p) {
@@ -266,12 +261,12 @@ function stepsOf(p) {
   legs.forEach((l, n) => {
     const here = { lat: l.from?.lat ?? l.at?.lat, lng: l.from?.lng ?? l.at?.lng };
     if (l.t === 'walk') {
-      out.push({ ic: '🚶', cls: '', at: here, html: `도보 ${l.min}분 → <b>${l.to.name}</b>` });
+      out.push({ ic: ICON.walk, cls: '', at: here, html: `도보 ${l.min}분 → <b>${l.to.name}</b>` });
     } else if (l.t === 'bike') {
       const f = T.forecast(l.from, l.t0), r = slots(l.to, l.t0 + l.raw);
       const sub = [`지금 ${l.from.bikes}대 · 도착 시 ${f}대 예상`, r >= C.minSlots ? '반납 여유 있음' : '반납 자리 적음',
         l.altTo ? `대안 반납: ${l.altTo.name} (도보 ${rnd(walkRaw(l.altTo, state.dest))}분)` : ''].filter(Boolean).join(' · ');
-      out.push({ ic: '🚲', cls: 'b', at: here, html: `<b>${l.from.name}</b> 대여 → <b>${l.to.name}</b> 반납 · ${l.min}분${f < C.minBikes ? ' <span class="chip r">재고 적음</span>' : ''}<small>${sub}</small>` });
+      out.push({ ic: ICON.bike, cls: 'b', at: here, html: `<b>${l.from.name}</b> 대여 → <b>${l.to.name}</b> 반납 · ${l.min}분${f < C.minBikes ? ' <span class="chip r">재고 적음</span>' : ''}<small>${sub}</small>` });
     } else if (l.t === 'bus') {
       const w = legs[n - 1]?.t === 'wait' ? legs[n - 1] : null, wm = w ? w.min : 0;
       const extra = p.baseWait != null && p.so ? `원래 정류장에선 다음 버스 ${p.baseWait}분 후` : `${l.from.name} 승차`;
@@ -309,7 +304,7 @@ function viewRoute(doFit) {
     return;
   }
   if (!p || p.kind === 'walk' || p.kind === 'none') {
-    sheetBody.innerHTML = `<div class="empty">${p?.kind === 'walk' ? '🚶 가까워서 걸어가는 게 빨라요' : (p?.msg || '경로를 찾지 못했어요')}</div>`;
+    sheetBody.innerHTML = `<div class="empty">${p?.kind === 'walk' ? `${ICON.walk} 가까워서 걸어가는 게 빨라요` : (p?.msg || '경로를 찾지 못했어요')}</div>`;
     addMk(o, dotIcon('#0A8BD0')); addMk(d, dotIcon('#F2A83A')); if (doFit) fit([[o.lat, o.lng], [d.lat, d.lng]]);
     return;
   }
@@ -337,46 +332,6 @@ function viewRoute(doFit) {
     else sheetBody.innerHTML = `${cmp}<p class="note">지금은 타슈를 섞어도 ${C.minSaveMin}분 이상 줄지 않아요. 버스만 이용하는 편이 좋아요. (긴 대기·긴 도보가 생기면 자동으로 혼합 경로를 제안해요)</p>${legsBar(p.base.legs)}${stepsHtml(steps)}
       <div class="btns"><button class="btn o" data-act="guide">버스로 안내</button><button class="btn ghost" data-act="mode" data-mode="tashu">타슈 모드로 보기</button></div>`;
   }
-}
-
-/* 4) 행사 모드 */
-function viewEvent(doFit) {
-  const ev = T.events[state.ev], venue = { name: ev.title, lat: ev.lat, lng: ev.lng }, zone = byId(ev.zone);
-  const diff = Math.round((ev.start - Date.now()) / 60000);
-  const day = ev.start.getDate() === new Date().getDate() ? '오늘' : '내일';
-  const status = diff > 0 ? `${day} ${hhmm(diff)} 시작` : '진행 중';
-  $('#banner').innerHTML = `<b>${ev.emoji} ${ev.title} <small>(예시)</small></b><small>${status} · 주변 버스 혼잡 예상</small><img src="assets/bike.jpg" alt="">`;
-
-  L.circle([ev.lat, ev.lng], { radius: ev.radius, color: '#F2A83A', weight: 2, dashArray: '5 5', fillColor: '#F2A83A', fillOpacity: .16 }).addTo(layer);
-  addMk(venue, sqIcon(ev.emoji, '#F2A83A'));
-  addMk(zone, tagIcon(state.after ? `대여 ${ev.afterBikes}대` : '임시 반납존', '#0068A8'));
-  const hubs = ev.hubs.map(h => ({ ...h, s: byId(h.id) })).filter(h => h.s);
-  hubs.forEach(h => {
-    line([[h.s.lat, h.s.lng], [ev.lat, ev.lng]], state.after ? '#F2A83A' : '#0A8BD0', 5, state.after ? '8 8' : null);
-    addMk(h.s, tagIcon(state.after ? `→ ${h.s.name}` : `${h.s.name} ${h.ready}대`, state.after ? '#E08A12' : '#0A8BD0'));
-  });
-  if (doFit) fit([[ev.lat, ev.lng], ...hubs.map(h => [h.s.lat, h.s.lng])]);
-
-  const chips = `<div class="chips" style="margin:0 0 8px">${T.events.map((e, i) => `<button class="${i === state.ev ? 'on' : ''}" data-act="ev" data-i="${i}">${e.emoji} ${e.short}</button>`).join('')}</div>`;
-  const rows = hubs.map(h => {
-    const m = rnd(bikeRaw(h.s, ev) - C.returnMin);
-    return state.after
-      ? `<div class="st"><div class="pin2 o">🚇</div><div>행사장 → ${h.s.name}<br><small>타슈 ${m}분 · 반납 가능</small></div><div class="cnt w">${m}분</div></div>`
-      : `<div class="st"><div class="pin2">🚇</div><div>${h.s.name} → 행사장<br><small>타슈 ${m}분 · ${h.ready}대 준비됨</small></div><div class="cnt">${m}분</div></div>`;
-  }).join('');
-  const zoneRow = `<div class="st"><div class="pin2 o">P</div><div>${zone.name}<br><small>${state.after ? `행사 후 대여 가능 ${ev.afterBikes}대` : '반납 여유 많음 · 행사 후 대여 가능'}</small></div><div class="cnt w">${state.after ? ev.afterBikes + '대' : '여유'}</div></div>`;
-  sheetBody.innerHTML = chips +
-    (state.after ? `<div class="alert b">🏁 행사 종료 후 · 역·주거지 방향으로 나눠 이동하세요</div>` : `<div class="alert">🚌 행사장행 버스 만차 예상 · 타슈 이용을 추천해요</div>`) +
-    rows + zoneRow +
-    `<button class="btn o" data-act="after">${state.after ? '‹ 행사 전 안내로' : '행사 끝나고 귀가 경로 미리 보기'}</button>`;
-}
-
-/* 5) 즐겨찾기 */
-function viewFav() {
-  const list = [...state.fav].map(byId).filter(Boolean);
-  $('#fav').innerHTML = `<h3>즐겨찾는 대여소</h3>` + (list.length
-    ? list.map(s => stationRow(s, `${s.cap}대 거치`)).join('')
-    : `<div class="empty">⭐ 아직 없어요<br>지도에서 대여소를 눌러 ☆를 눌러보세요</div>`);
 }
 
 /* ───────── 동작 ───────── */
@@ -414,16 +369,21 @@ function act(a, d = {}) {
     case 'fold': $('#sheet').classList.toggle('fold'); break;
     case 'pick': state.sel = d.id; state.tab = 'map'; render({ fit: true }); break;
     case 'back': state.sel = null; render({ fit: true }); break;
-    case 'fav': state.fav.has(d.id) ? state.fav.delete(d.id) : state.fav.add(d.id); saveFav(); render(); break;
-    case 'go': { const s = byId(d.id); setPoint('to', { name: s.name, lat: s.lat, lng: s.lng }); break; }
+    case 'go': { const s = byId(d.id), f = d.field || 'to'; state.sel = null; toast(`${s.name}을(를) ${f === 'from' ? '출발지' : '도착지'}로 정했어요`); setPoint(f, { name: s.name, lat: s.lat, lng: s.lng }); break; }
+    case 'rent': openQr(); break;
+    case 'closeqr': closeQr(); break;
+    case 'torch': torch(); break;
+    case 'qrkey': { const f = $('#qrnum'); f.hidden = !f.hidden; if (!f.hidden) $('input', f).focus(); break; }
+    case 'soon': toast(`${d.what}은(는) 준비 중이에요`); break;
+    case 'closemenu': $('#drawer').hidden = true; break;
+    case 'howto': $('#drawer').hidden = true; $('#howto').hidden = false; $('#howto .howto-body').scrollTop = 0; break;
+    case 'closehowto': $('#howto').hidden = true; break;
     case 'place': { const p = T.places.find(x => x.name === d.name); setPoint('to', p); break; }
     case 'mode': state.mode = d.mode; if (state.tab === 'route') compute(); else render(); break;
     case 'guide': state.guide = 0; render({ fit: false }); focusStep(); break;
     case 'gnext': { const n = stepsOf(state.plan.kind === 'mixed' ? (state.plan.mix || state.plan.base) : state.plan).length;
       if (state.guide >= n - 1) { state.guide = null; toast('도착했어요! 🎉'); render({ fit: true }); } else { state.guide++; render(); focusStep(); } break; }
     case 'gprev': state.guide = Math.max(0, state.guide - 1); render(); focusStep(); break;
-    case 'ev': state.ev = +d.i; state.after = false; render({ fit: true }); break;
-    case 'after': state.after = !state.after; render({ fit: true }); break;
   }
 }
 function focusStep() {
@@ -439,8 +399,34 @@ document.addEventListener('click', e => {
 });
 $$('.tabbar button').forEach(b => b.onclick = () => setTab(b.dataset.tab));
 $$('#seg button').forEach(b => b.onclick = () => act('mode', { mode: b.dataset.mode }));
-$('#info').onclick = () => $('#about').showModal();
-$('#loc').onclick = locate;
+$('#info').onclick = () => { $('#drawer').hidden = false; };
+
+/* ───────── QR 대여 (지금은 카메라 화면만, 인식은 하지 않음) ───────── */
+let camStream = null, torchOn = false;
+async function openQr() {
+  $('#qr').hidden = false; $('#qrnum').hidden = true; torchOn = false;
+  const v = $('#cam');
+  try {
+    camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+    if ($('#qr').hidden) return closeQr();            // 권한 묻는 사이에 닫았으면 바로 끔
+    v.srcObject = camStream; await v.play();
+  } catch { toast('카메라를 쓸 수 없어요. 번호로 입력해 주세요'); }
+}
+function closeQr() {
+  $('#qr').hidden = true;
+  if (camStream) camStream.getTracks().forEach(t => t.stop());
+  camStream = null; $('#cam').srcObject = null;
+}
+async function torch() {
+  const t = camStream && camStream.getVideoTracks()[0];
+  if (!t || !(t.getCapabilities?.().torch)) return toast('이 기기에서는 손전등을 켤 수 없어요');
+  torchOn = !torchOn; await t.applyConstraints({ advanced: [{ torch: torchOn }] });
+}
+$('#qrnum').onsubmit = e => {
+  e.preventDefault();
+  const n = $('#qrnum input').value.trim(); if (!n) return;
+  closeQr(); toast(`${n}번 자전거 대여는 아직 시연 중이에요`);
+};
 $('#swap').onclick = () => {
   if (!state.dest) return;
   [state.origin, state.dest] = [state.dest, state.origin]; compute();
@@ -449,21 +435,48 @@ $('#swap').onclick = () => {
 // 검색 자동완성 (장소 + 대여소 이름)
 const sugg = $('#sugg');
 const candidates = () => [...T.places, ...realStations().map(s => ({ name: s.name, lat: s.lat, lng: s.lng, station: true }))];
-function showSugg(field) {
+function showSugg(field, extra = []) {
+  clearTimeout(sugg._h);
   const q = $('#' + field).value.trim(), hit = candidates().filter(c => !q || c.name.includes(q)).slice(0, 8);
-  const items = (field === 'from' ? [{ me: true, name: '현재 위치' }] : []).concat(hit);
-  sugg.innerHTML = items.map((c, i) => `<li data-i="${i}">${c.me ? '📍' : c.station ? '🚲' : '📌'} ${c.name}<small>${c.me ? 'GPS' : c.station ? '대여소' : ''}</small></li>`).join('');
+  const items = (field === 'from' ? [{ me: true, name: '현재 위치' }] : []).concat(hit, extra);
+  sugg.innerHTML = items.map((c, i) => c.info ? `<li class="info">${c.name}</li>`
+    : `<li data-i="${i}">${c.me ? '📍' : c.station ? '🚲' : c.web ? '🔍' : '📌'} ${c.name}<small>${c.me ? 'GPS' : c.station ? '대여소' : c.addr || ''}</small></li>`).join('');
   sugg._items = items; sugg._field = field; sugg.hidden = !items.length;
 }
+// 돋보기·엔터: 입력한 글자로 대전 안의 장소를 검색 (OpenStreetMap Nominatim, 키 필요 없음)
+async function searchPlace(field) {
+  const el = $('#' + field), q = el.value.trim();
+  state.field = field;
+  if (document.activeElement !== el) el.focus();
+  if (!q) return showSugg(field);
+  const tok = searchPlace.n = (searchPlace.n || 0) + 1;
+  showSugg(field, [{ info: true, name: '장소 찾는 중…' }]);
+  let web = [];
+  try {
+    const u = 'https://nominatim.openstreetmap.org/search?format=jsonv2&accept-language=ko&limit=8&bounded=1&viewbox=127.24,36.50,127.57,36.18&q=' + encodeURIComponent(q);
+    const r = await fetch(u, { signal: AbortSignal.timeout(7000) });
+    web = (await r.json()).map(x => {
+      const parts = x.display_name.split(',').map(s => s.trim());
+      return { web: true, name: x.name || parts[0], addr: parts.slice(1, 3).reverse().join(' '), lat: +x.lat, lng: +x.lon };
+    });
+  } catch {}
+  if (tok !== searchPlace.n || document.activeElement !== el) return;
+  showSugg(field, web.length ? web : [{ info: true, name: '더 찾은 장소가 없어요' }]);
+}
+$$('.search .find').forEach(b => {
+  b.addEventListener('pointerdown', e => e.preventDefault());   // 입력칸 포커스를 뺏지 않음
+  b.onclick = () => searchPlace(b.dataset.field);
+});
 ['from', 'to'].forEach(f => {
   const el = $('#' + f);
   el.addEventListener('focus', () => { state.field = f; el.select(); showSugg(f); });
   el.addEventListener('input', () => showSugg(f));
-  el.addEventListener('blur', () => setTimeout(() => sugg.hidden = true, 150));
+  el.addEventListener('blur', () => { sugg._h = setTimeout(() => sugg.hidden = true, 150); });
+  el.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); searchPlace(f); } });
 });
 sugg.addEventListener('pointerdown', e => {
   e.preventDefault();
-  const li = e.target.closest('li'); if (!li) return;
+  const li = e.target.closest('li[data-i]'); if (!li) return;
   const c = sugg._items[+li.dataset.i]; sugg.hidden = true; document.activeElement.blur();
   if (c.me) return locate();
   setPoint(sugg._field, { name: c.name, lat: c.lat, lng: c.lng });
@@ -471,18 +484,14 @@ sugg.addEventListener('pointerdown', e => {
 
 // 지도 클릭 → 마지막으로 선택한 입력칸(기본: 도착지) 지정
 map.on('click', e => {
-  if (state.tab !== 'map' && state.tab !== 'route') return;
   setPoint(state.field, { name: '지도에서 선택한 위치', lat: e.latlng.lat, lng: e.latlng.lng });
 });
 
-const setPill = () => { $('.sample').textContent = !T.flags.realLines ? '재고·버스 샘플' : T.flags.liveBikes ? '대수 실시간' : '재고 추정값'; };
 async function refreshLive() {                          // 타슈 실시간 대수 (키가 없으면 조용히 추정값 유지)
   if (!(await T.liveBikes())) return;
-  setPill();
-  if (state.tab === 'map' || state.tab === 'fav') render();
+  if (state.tab === 'map') render();
 }
 T.load().then(() => {
-  setPill();
   render({ fit: true });
   refreshLive();
   setInterval(() => { if (!document.hidden) refreshLive(); }, 60000);
